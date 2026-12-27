@@ -4,17 +4,12 @@ name: Build patched Sonolus APK
 # ---------------
 # • Scheduled every 6h: fetches sonolus.com, extracts the latest Sonolus
 #   version from the download link, and builds a patched APK only if no
-#   release for that version (built from preservation-mod) exists.
+#   release for that version (built from glennradar101/SonolusReverse
+#   on the preservation-mod branch) exists.
 # • Manual run (Actions → Run workflow): optionally type a version to force
 #   a build (handy when the game tells you to update and auto-detect misses).
 # • When a run finds nothing to build, it deletes its own run record so the
 #   Actions list only keeps runs that actually produced a build.
-#
-# Setup:
-#   1. Keep the repository PUBLIC so the release asset is downloadable
-#      without auth.
-#   2. Enable Actions, and make sure scheduled workflows are enabled.
-#   3. The workflow builds from glennradar101/SonolusReverse (preservation-mod).
 
 on:
   schedule:
@@ -48,8 +43,10 @@ jobs:
         run: |
           git remote add target https://github.com/glennradar101/SonolusReverse.git \
             || git remote set-url target https://github.com/glennradar101/SonolusReverse.git
-          git fetch target preservation-mod
-          echo "sha=$(git rev-parse --short target/preservation-mod)" >> "$GITHUB_OUTPUT"
+          git fetch --prune target +refs/heads/preservation-mod:refs/remotes/target/preservation-mod
+          SHA=$(git rev-parse --short refs/remotes/target/preservation-mod)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Fetched glennradar101/SonolusReverse preservation-mod @ $SHA"
 
       - name: Detect latest Sonolus version
         id: ver
@@ -90,12 +87,17 @@ jobs:
             echo "No build for Sonolus $VER yet - building."
           fi
 
+      - name: Checkout preservation-mod for build
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          git checkout -B preservation-mod refs/remotes/target/preservation-mod
+          git log -n 1 --oneline
+
       - name: Set up Node.js
         if: steps.check.outputs.needed == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
 
       - name: Set up Python
         if: steps.check.outputs.needed == 'true'
@@ -129,10 +131,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements_build.txt
           fgi --help
-
-      - name: Checkout preservation-mod for build
-        if: steps.check.outputs.needed == 'true'
-        run: git checkout target/preservation-mod
 
       - name: Build SonolusReverse script
         if: steps.check.outputs.needed == 'true'
