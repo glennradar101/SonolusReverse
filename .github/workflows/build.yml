@@ -4,19 +4,17 @@ name: Build patched Sonolus APK
 # ---------------
 # • Scheduled every 6h: fetches sonolus.com, extracts the latest Sonolus
 #   version from the download link, and builds a patched APK only if no
-#   release for that version (built from the current upstream source) exists.
+#   release for that version (built from preservation-mod) exists.
 # • Manual run (Actions → Run workflow): optionally type a version to force
 #   a build (handy when the game tells you to update and auto-detect misses).
 # • When a run finds nothing to build, it deletes its own run record so the
 #   Actions list only keeps runs that actually produced a build.
 #
-# Setup on your fork:
-#   1. Fork repinek/SonolusReverse to your account (keep it PUBLIC so the
-#      release asset is downloadable without auth).
-#   2. Enable Actions, and make sure scheduled workflows are enabled
-#      (GitHub disables scheduled workflows in forks by default).
-#   3. The workflow builds from upstream/master automatically — you never
-#      need to sync your fork; only this file (and your README) live on it.
+# Setup:
+#   1. Keep the repository PUBLIC so the release asset is downloadable
+#      without auth.
+#   2. Enable Actions, and make sure scheduled workflows are enabled.
+#   3. The workflow builds from glennradar101/SonolusReverse (preservation-mod).
 
 on:
   schedule:
@@ -42,16 +40,16 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - name: Checkout fork (loads this workflow)
+      - name: Checkout workflow repo
         uses: actions/checkout@v7
 
-      - name: Fetch upstream source
-        id: up
+      - name: Fetch preservation-mod branch
+        id: src
         run: |
-          git remote add upstream https://github.com/repinek/SonolusReverse.git \
-            || git remote set-url upstream https://github.com/repinek/SonolusReverse.git
-          git fetch upstream master
-          echo "sha=$(git rev-parse --short upstream/master)" >> "$GITHUB_OUTPUT"
+          git remote add target https://github.com/glennradar101/SonolusReverse.git \
+            || git remote set-url target https://github.com/glennradar101/SonolusReverse.git
+          git fetch target preservation-mod
+          echo "sha=$(git rev-parse --short target/preservation-mod)" >> "$GITHUB_OUTPUT"
 
       - name: Detect latest Sonolus version
         id: ver
@@ -78,14 +76,14 @@ jobs:
         run: |
           VER="${{ steps.ver.outputs.version }}"
           TAG="sonolus-$VER"
-          SHA="${{ steps.up.outputs.sha }}"
+          SHA="${{ steps.src.outputs.sha }}"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body | grep -q "$SHA"; then
               echo "needed=false" >> "$GITHUB_OUTPUT"
-              echo "Sonolus $VER already built from $SHA - nothing to do."
+              echo "Sonolus $VER already built from preservation-mod @ $SHA - nothing to do."
             else
               echo "needed=true" >> "$GITHUB_OUTPUT"
-              echo "Sonolus $VER exists but upstream changed ($SHA) - rebuilding."
+              echo "Sonolus $VER exists but preservation-mod changed ($SHA) - rebuilding."
             fi
           else
             echo "needed=true" >> "$GITHUB_OUTPUT"
@@ -132,9 +130,9 @@ jobs:
           pip install -r requirements_build.txt
           fgi --help
 
-      - name: Checkout upstream source for build
+      - name: Checkout preservation-mod for build
         if: steps.check.outputs.needed == 'true'
-        run: git checkout upstream/master
+        run: git checkout target/preservation-mod
 
       - name: Build SonolusReverse script
         if: steps.check.outputs.needed == 'true'
@@ -171,15 +169,15 @@ jobs:
         run: |
           VER="${{ steps.ver.outputs.version }}"
           TAG="sonolus-$VER"
-          SHA="${{ steps.up.outputs.sha }}"
+          SHA="${{ steps.src.outputs.sha }}"
           APK="SonolusReverse_$VER.apk"
-          NOTES="Sonolus ${VER} patched with SonolusReverse @ ${SHA}. Auto-built by GitHub Actions."
+          NOTES="Sonolus ${VER} patched with SonolusReverse (glennradar101/preservation-mod @ ${SHA}). Auto-built by GitHub Actions."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" -R "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes "$NOTES"
           else
             gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" \
-              --title "Sonolus $VER (SonolusReverse patched)" \
+              --title "Sonolus $VER (SonolusReverse preservation-mod patched)" \
               --notes "$NOTES"
           fi
 
